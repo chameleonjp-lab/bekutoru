@@ -147,15 +147,18 @@
   select{font:inherit;min-height:44px;min-width:0;max-width:100%;padding:10px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
   input,textarea{user-select:text;-webkit-user-select:text}.sound-controls{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center}.sound-controls input{padding:0}
   .countdown-num{font-size:clamp(36px,14vw,88px);overflow-wrap:anywhere;line-height:1.2}.home-title,.btn,.lab-link,.detail-item,.rank-row,.hud-pill,.retire-btn{overflow-wrap:anywhere;white-space:normal;min-width:0}.btn.small,.retire-btn{min-height:44px;height:auto}.game-hud{height:auto;min-height:44px;grid-template-columns:minmax(60px,1fr) minmax(100px,1.5fr) minmax(72px,1fr)}.hud-pill{height:auto;min-height:36px;padding:4px}.hud-pill .sub{font-size:12px}.rank-row{grid-template-columns:32px minmax(0,1fr) minmax(70px,1fr)}.rank-row .name{white-space:normal;overflow-wrap:anywhere}.message,.lead,.detail-item .label{font-size:14px}.home-title{font-size:clamp(28px,8vw,38px)}.toast{max-width:92vw;overflow-wrap:anywhere}
+
+.home-lang-upper-left{display:flex;align-items:center;justify-content:flex-start;gap:8px;max-width:100%;flex-wrap:wrap;text-align:left;margin:0 0 8px}.home-lang-upper-left>div,.home-lang-upper-left>label:has(#languageSelect){display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:8px;max-width:100%;flex-wrap:wrap;width:auto;margin:0}.home-lang-upper-left #languageSelect{width:auto;min-height:44px;max-width:100%;box-sizing:border-box}.home-lang-upper-left #languageStatus{flex-basis:100%;margin:0}.home-lang-upper-left #languageStatus:empty{display:none}
 </style>
 </head>
 <body>
 <div class="app" id="app">
   <section class="screen" data-screen="home">
     <div class="card">
+        <div class="home-lang-upper-left"><label for="languageSelect">言語</label><select id="languageSelect"></select></div>
       <h1 class="home-title">🐼ベク取る🐼</h1>
       <p class="lead">可愛い🐼を逃がしてあげよう！</p>
-      <label for="languageSelect">言語</label><select id="languageSelect"></select>
+      
       <label for="playerNameStartInput">名前（任意・12文字まで）</label>
       <input id="playerNameStartInput" autocomplete="nickname" enterkeyhint="done" aria-describedby="nameDisclosure" placeholder="名前" />
       <p class="lead" id="nameDisclosure">名前を入力すると、名前と記録がランキングに公開されます。空欄でも遊べます。</p>
