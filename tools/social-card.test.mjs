@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import{readFileSync,existsSync,mkdtempSync,mkdirSync,copyFileSync,readdirSync}from'node:fs';import{tmpdir}from'node:os';import{join}from'node:path';import{spawnSync}from'node:child_process';import vm from'node:vm';
-const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),url='https://chameleonjp.codeberg.page/bekutoru/',tags='#ベク取る #ゲーム制作';
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),url='https://chameleonjp-lab.github.io/bekutoru/',tags='#ベク取る #ゲーム制作';
 const data=JSON.parse(html.match(/<script id="localeData" type="application\/json">([\s\S]*?)<\/script>/)[1]);
 function weight(s){return[...s.replace(/https?:\/\/[^\s]+/gu,'a'.repeat(23))].reduce((n,c)=>n+(c.codePointAt(0)<=0x10ff?1:2),0)}
 test('actual home/clear/retire text keeps translated results and exact two tags within 280',()=>{
