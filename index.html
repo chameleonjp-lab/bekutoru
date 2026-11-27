@@ -1254,7 +1254,7 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
             return;
         }
         startedName = savePlayerName(name);
-        void import(/* @vite-ignore */ "https://chameleonjp-lab.github.io/chameleonjp_lab/play-start.js").then(module => module.recordPlayStart("bekutoru")).catch(() => {});
+        if (globalThis.location?.origin === "https://chameleonjp-lab.github.io") void import(/* @vite-ignore */ "https://chameleonjp-lab.github.io/chameleonjp_lab/play-start.js").then(module => module.recordPlayStart("bekutoru")).catch(() => {});
         activePlay = scoreQueue.capture(startedName, 'bekutoru_20261031_common_v1');
         lastResult = null;
         rankingGeneration++;
