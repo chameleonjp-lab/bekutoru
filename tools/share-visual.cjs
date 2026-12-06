@@ -11,6 +11,7 @@ async function visible(page,selector){const el=page.locator(selector);assert.ok(
  const context=await browser.newContext({viewport:{width:402,height:874},locale:'ja-JP',isMobile:true,hasTouch:true,serviceWorkers:'block'});
  await context.routeWebSocket('**/*',ws=>{unexpected.push('websocket');ws.close();});
  await context.route('**/*',async route=>{const req=route.request(),u=new URL(req.url());
+  if(u.protocol==='blob:'&&u.origin===origin)return route.continue();
   if(u.origin===origin&&u.pathname==='/'&&['GET','HEAD'].includes(req.method()))return route.fulfill({contentType:'text/html;charset=utf-8',body:req.method()==='HEAD'?'':html});
   if(u.origin==='https://x.com'&&u.pathname==='/intent/post'&&req.method()==='GET'){intents.push(u.searchParams.get('text'));return route.fulfill({contentType:'text/html',body:'<title>Mock X composer</title>'});}
   if(u.hostname.endsWith('.supabase.co')&&u.pathname.endsWith('/get_best_score_ranking')&&req.method()==='POST')return route.fulfill({json:[]});
@@ -26,12 +27,14 @@ async function visible(page,selector){const el=page.locator(selector);assert.ok(
    await page.locator('#languageSelect').evaluate((el,lang)=>{el.value=lang;el.dispatchEvent(new Event('change'));},lang);assert.equal(await page.locator('html').getAttribute('lang'),lang);
    const t=(s,...args)=>(catalog[source.indexOf(s)]||s).replace(/\{(\d+)\}/g,(_,i)=>args[i]);
    const expected=(phase==='home'?[t('ベク取る'),t('可愛い🐼を逃がしてあげよう！'),publicUrl]:[t('🐼ベク取る🐼'),t(phase==='clear'?'結果：クリア':'結果：リタイア'),t('最終タイム：{0}','00:32.340'),t('実時間：{0}','00:12.340'),t('間違い：{0}回',1),t('ヒント：{0}回',1),publicUrl]).concat('#ベク取る #ゲーム制作').join('\n');
+   if(phase!=='home')await page.waitForFunction(()=>document.querySelector('#bekResultSave').getAttribute('href')?.startsWith('blob:'));
    const frozen=await page.evaluate(()=>JSON.stringify(__shareTest.state()));
    for(const viewport of [{width:402,height:874},{width:874,height:402}]){
     await page.setViewportSize(viewport);await visible(page,`[data-screen="${section}"] .common-ranking-link`);const el=await visible(page,selector);
     assert.equal(await el.textContent(),t('Xでシェア'));assert.deepEqual(await el.evaluate(e=>({bg:getComputedStyle(e).backgroundColor,fg:getComputedStyle(e).color})),{bg:'rgb(0, 0, 0)',fg:'rgb(255, 255, 255)'});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-    const n=intents.length,opened=context.waitForEvent('page');await el.tap();const popup=await opened;await popup.waitForURL('https://x.com/intent/post**');assert.equal(new URL(popup.url()).searchParams.get('text'),expected);assert.equal(intents.length,n+1);assert.equal(intents[n],expected);await popup.close();
+    const download=phase==='home'?null:page.waitForEvent('download');
+    const n=intents.length,opened=context.waitForEvent('page');await el.tap();if(download){const file=await download;assert.equal(file.suggestedFilename(),'bekutoru-result.png');}const popup=await opened;await popup.waitForURL('https://x.com/intent/post**');assert.equal(new URL(popup.url()).searchParams.get('text'),expected);assert.equal(intents.length,n+1);assert.equal(intents[n],expected);await popup.close();
     await page.evaluate(()=>{window.__originalOpen=window.open;window.open=()=>null;});await el.tap();assert.equal(await page.locator('#commonShareText').inputValue(),expected);assert.equal(await page.locator('#commonShareFallback').isVisible(),true);await page.click('#commonShareClose');await page.evaluate(()=>{window.open=window.__originalOpen;delete window.__originalOpen});assert.equal(intents.length,n+1);assert.equal(await page.locator('#commonShareCopy').isVisible(),false);
     assert.equal(await page.evaluate(()=>JSON.stringify(__shareTest.state())),frozen);assert.equal(submissions,0);
     fs.mkdirSync(path.join(root,'test-artifacts'),{recursive:true});await page.screenshot({path:path.join(root,'test-artifacts',`${engine}-${phase}-${lang}-${viewport.width}x${viewport.height}.png`),fullPage:true});cases++;
