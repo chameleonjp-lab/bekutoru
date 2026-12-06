@@ -35,6 +35,9 @@
     --shadow:0 18px 48px rgba(29,39,64,.14);
     font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI","Segoe UI",sans-serif;
   }
+  .bek-result-image{padding:10px 0;border-top:1px solid var(--line)}
+  .bek-result-image summary{cursor:pointer;color:var(--accent);min-height:44px;padding:10px 0;font-weight:800}
+  .bek-result-image a{justify-content:center}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
   html,body{
     margin:0;width:100%;min-height:100svh;overflow-x:hidden;overscroll-behavior:none;
@@ -236,6 +239,10 @@
         <button class="btn ghost" id="homeButtonFromResult" type="button">ホームへ</button>
         <a class="lab-link" href="https://chameleonjp-lab.github.io/chameleonjp_lab/" rel="noopener">その他のゲーム</a>
       </div>
+      <details class="bek-result-image" id="bekResultImage" hidden>
+        <summary></summary><p id="bekResultImageStatus" role="status"></p>
+        <div class="button-stack"><a class="btn ghost" id="bekResultSave" download="bekutoru-result.png" hidden></a><a class="btn ghost" id="bekResultIntent" target="_blank" rel="noopener noreferrer"></a></div>
+      </details>
       <div class="ranking" id="rankingBox">
         <h3>ランキング 上位30名</h3>
         <div class="ranking-list" id="rankingList"><div class="message">読み込み中...</div></div>
@@ -698,6 +705,7 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
         });
     }
     function showScreen(screen) {
+        if(screen!==Screen.RESULT)forgetResultImage();
         currentScreen = screen;
         document.querySelectorAll('[data-screen]').forEach((el) => {
             el.hidden = el.dataset.screen !== screen;
@@ -1393,6 +1401,7 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
         penaltyResultText.textContent = t("+{0}\u79D2", Math.round((r.final - r.raw) / 1000));
         wrongResultText.textContent = t("{0}\u56DE", r.wrong);
         hintResultText.textContent = t("{0}\u56DE", r.hint);
+        prepareResultImage();
         renderSubmission();
     }
     function renderSubmission() {
@@ -1481,7 +1490,128 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
         const r = lastResult;
         return [t(CONFIG.GAME_TITLE_DISPLAY), r.type === 'clear' ? t("\u7D50\u679C\uFF1A\u30AF\u30EA\u30A2") : t("\u7D50\u679C\uFF1A\u30EA\u30BF\u30A4\u30A2"), t("\u6700\u7D42\u30BF\u30A4\u30E0\uFF1A{0}", formatTime(r.final)), t("\u5B9F\u6642\u9593\uFF1A{0}", formatTime(r.raw)), t("\u9593\u9055\u3044\uFF1A{0}\u56DE", r.wrong), t("\u30D2\u30F3\u30C8\uFF1A{0}\u56DE", r.hint), CONFIG.GAME_URL, '#ベク取る #ゲーム制作'].join('\n');
     }
-    function copyShareText() { window.openGameShareX(buildShareText()); }
+    const shareLabels={"ja":["画像を保存","Xの投稿画面","先に画像を保存して、投稿画面で添付してください。","画像を作れませんでした。本文とURLは共有できます。","画像の準備中です。"],"en":["Save image","Open X composer","Save the image first, then attach it in the composer.","Could not create the image. Text and link can still be shared.","Preparing the image."],"es":["Guardar imagen","Abrir X","Guarda la imagen y adjúntala en X.","No se creó la imagen. Puedes compartir el texto y el enlace.","Preparando la imagen."],"pt-BR":["Salvar imagem","Abrir X","Salve a imagem e anexe-a no X.","Não foi possível gerar a imagem. O texto e o link podem ser compartilhados.","Preparando a imagem."],"zh-Hans":["保存图片","打开 X 发帖页","请先保存图片，再在发帖页面添加。","无法生成图片，仍可分享文字和链接。","正在准备图片。"],"fr":["Enregistrer l’image","Ouvrir X","Enregistrez l’image puis joignez-la dans X.","Image indisponible. Le texte et le lien restent partageables.","Préparation de l’image."],"de":["Bild speichern","X-Beitrag öffnen","Speichere das Bild und füge es in X an.","Bild nicht verfügbar. Text und Link sind teilbar.","Bild wird vorbereitet."],"ko":["이미지 저장","X 게시 화면 열기","이미지를 저장한 다음 X에서 첨부하세요.","이미지를 만들지 못했습니다. 텍스트와 링크는 공유할 수 있습니다.","이미지 준비 중입니다."],"ru":["Сохранить изображение","Открыть X","Сохраните изображение и прикрепите его в X.","Изображение недоступно. Текст и ссылку можно отправить.","Изображение готовится."],"it":["Salva immagine","Apri X","Salva l’immagine e allegala in X.","Immagine non disponibile. Testo e link si possono condividere.","Preparazione dell’immagine."],"zh-Hant":["儲存圖片","開啟 X 發文頁","請先儲存圖片，再於發文時附加。","無法產生圖片，仍可分享文字和連結。","正在準備圖片。"],"id":["Simpan gambar","Buka kiriman X","Simpan gambar lalu lampirkan di X.","Gambar gagal dibuat. Teks dan tautan dapat dibagikan.","Menyiapkan gambar."],"tr":["Görseli kaydet","X gönderisini aç","Görseli kaydedip X gönderine ekle.","Görsel oluşturulamadı. Metin ve bağlantı paylaşılabilir.","Görsel hazırlanıyor."],"vi":["Lưu ảnh","Mở trình soạn X","Lưu ảnh rồi đính kèm trong X.","Không tạo được ảnh. Vẫn có thể chia sẻ văn bản và liên kết.","Đang chuẩn bị ảnh."],"th":["บันทึกภาพ","เปิดหน้าโพสต์ X","บันทึกภาพก่อนแล้วแนบใน X","สร้างภาพไม่ได้ แต่ยังแชร์ข้อความและลิงก์ได้","กำลังเตรียมภาพ"]};
+    const imagePanel=document.getElementById('bekResultImage'), imageSave=document.getElementById('bekResultSave'), imageIntent=document.getElementById('bekResultIntent'), imageStatus=document.getElementById('bekResultImageStatus');
+    let imageGeneration=0, resultImage=null, shareBusy=false, imageFailed=false;
+    const imageWords=()=>shareLabels[document.documentElement.lang]??shareLabels.en;
+    function forgetResultImage() {
+        imageGeneration++;
+        if(resultImage)URL.revokeObjectURL(resultImage.href);
+        resultImage=null;
+        shareBusy=false;
+        imageFailed=false;
+        imagePanel.hidden=true;
+        imagePanel.open=false;
+        imageSave.hidden=true;
+        imageSave.removeAttribute('href');
+        imageIntent.removeAttribute('href');
+        imageStatus.textContent='';
+    }
+    function drawResultImage(result) {
+        const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+        if(!ctx)throw Error('Canvas 2D unavailable');
+        const W=920,font=(size,weight)=>weight+' '+size+'px system-ui,-apple-system,"Noto Sans CJK JP",sans-serif';
+        const splitter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(result.locale,{granularity:'grapheme'}):null;
+        function wrap(text,max,size,weight){
+            ctx.font=font(size,weight);
+            const out=[];let line='';
+            for(const item of splitter?[...splitter.segment(text)].map(x=>x.segment):Array.from(text)){
+                if(line&&ctx.measureText(line+item).width>max){out.push(line.trimEnd());line=item.trimStart();}
+                else line+=item;
+            }
+            if(line)out.push(line);
+            return out;
+        }
+        const title=wrap(result.title,700,51,800),state=wrap(result.state,720,32,700);
+        const stats=result.details.map(([label,value])=>({label:wrap(label,307,27,650),value:wrap(value,307,36,800)}));
+        let y=96;const heightTitle=title.length*64+state.length*44;
+        const bands=[0,2].map(i=>Math.max(...stats.slice(i,i+2).map(v=>v.label.length*36+v.value.length*48+48)));
+        const scoreLines=wrap(result.score,706,72,850);
+        const hero=106+scoreLines.length*88;
+        canvas.width=W;canvas.height=96+heightTitle+28+hero+32+bands[0]+22+bands[1]+102;
+        const grad=ctx.createLinearGradient(0,0,W,canvas.height);
+        grad.addColorStop(0,'#dce8ff');grad.addColorStop(1,'#edf2fb');
+        ctx.fillStyle=grad;ctx.fillRect(0,0,W,canvas.height);
+        const box=(x,y,w,h,r,color)=>{ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();};
+        box(43,46,834,canvas.height-92,36,'#fff');
+        const put=(lines,x,top,size,weight,gap,color)=>{
+            ctx.textBaseline='top';ctx.fillStyle=color;ctx.font=font(size,weight);
+            lines.forEach((line,i)=>ctx.fillText(line,x,top+i*gap));
+        };
+        put(title,92,y,51,800,64,'#1d2740');y+=title.length*64;
+        put(state,93,y,32,700,44,'#2654b1'); y+=state.length*44+28;
+        box(92,y,736,hero,28,'#214aa5');
+        put(wrap(result.scoreLabel,706,25,650),122,y+30,25,650,31,'#e6efff');
+        put(scoreLines,122,y+75,72,850,88,'#fff');
+        y+=hero+32;
+        for(let row=0;row<2;row++){
+            for(let col=0;col<2;col++){
+                const x=92+col*377,s=stats[row*2+col];
+                box(x,y,359,bands[row],20,'#edf3ff');
+                put(s.label,x+24,y+24,27,650,36,'#3e537c');
+                put(s.value,x+24,y+24+s.label.length*36,36,800,48,'#1d2740');
+            }
+            y+=bands[row]+22;
+        }
+        return canvas;
+    }
+    function prepareResultImage() {
+        forgetResultImage();
+        const generation=imageGeneration,words=imageWords(),locale=document.documentElement.lang;
+        const detail=[...document.querySelectorAll('[data-screen="result"] .detail-item')].map(item=>[item.querySelector('.label').textContent.trim(),item.querySelector('.value').textContent.trim()]);
+        const shareText=buildShareText().split('\n').filter(line=>line!==CONFIG.GAME_URL).join('\n');
+        const display={locale,title:t(CONFIG.GAME_TITLE_DISPLAY),state:resultTitle.textContent.trim(),score:resultScore.textContent.trim(),scoreLabel:t('最終タイム：{0}','').trim(),details:detail};
+        imagePanel.querySelector('summary').textContent=words[0];
+        imageSave.textContent=words[0];
+        imageIntent.textContent=words[1];
+        imageIntent.href='https://x.com/intent/post?'+new URLSearchParams({text:shareText+'\n'+CONFIG.GAME_URL});
+        imageStatus.textContent=words[4];
+        imagePanel.hidden=false;
+        const failed=()=>{if(generation===imageGeneration){imageFailed=true;imageStatus.textContent=words[3];}};
+        const run=()=>{
+            if(generation!==imageGeneration)return;
+            try{
+                drawResultImage(display).toBlob(blob=>{
+                    if(generation!==imageGeneration)return;
+                    if(!blob){failed();return;}
+                    try{
+                        const file=typeof File==='function'?new File([blob],'bekutoru-result.png',{type:'image/png'}):null;
+                        resultImage={file,href:URL.createObjectURL(blob),shareText,generation};
+                        imageSave.href=resultImage.href;
+                        imageSave.hidden=false;
+                        imageStatus.textContent=words[2];
+                    }catch{failed();}
+                },'image/png');
+            }catch{failed();}
+        };
+        if(document.fonts?.status==='loading')document.fonts.ready.then(run,run);
+        else run();
+    }
+    function copyShareText() {
+        if(shareBusy||currentScreen!==Screen.RESULT)return;
+        const current=resultImage;
+        if(!current){
+            imagePanel.open=true;
+            if(imageFailed)window.openGameShareX(buildShareText());
+            return;
+        }
+        const payload={files:[current.file],text:current.shareText,url:CONFIG.GAME_URL};
+        let nativeReady=false;
+        try{nativeReady=!!current.file&&typeof navigator.share==='function'&&navigator.canShare?.({files:payload.files})===true&&navigator.canShare(payload)===true;}catch{}
+        if(!nativeReady){
+            imagePanel.open=true;
+            imageSave.click();
+            window.openGameShareX(buildShareText());
+            return;
+        }
+        shareBusy=true;
+        const settled=error=>{
+            if(current.generation!==imageGeneration)return;
+            shareBusy=false;
+            if(error&&error.name!=='AbortError')imagePanel.open=true;
+        };
+        try{Promise.resolve(navigator.share(payload)).then(()=>settled(),settled);}catch(error){settled(error);}
+    }
     function retryFromResult() {
         gameState = 'idle';
         startFromHome();

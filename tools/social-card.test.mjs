@@ -3,7 +3,7 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),url='ht
 const data=JSON.parse(html.match(/<script id="localeData" type="application\/json">([\s\S]*?)<\/script>/)[1]);
 function weight(s){return[...s.replace(/https?:\/\/[^\s]+/gu,'a'.repeat(23))].reduce((n,c)=>n+(c.codePointAt(0)<=0x10ff?1:2),0)}
 test('actual home/clear/retire text keeps translated results and exact two tags within 280',()=>{
- const funcs=html.slice(html.indexOf('    function buildGameShareText()'),html.indexOf('    function retryFromResult()'));
+ const funcs=html.slice(html.indexOf('    function buildGameShareText()'),html.indexOf('    const imagePanel='));
  const format=html.slice(html.indexOf('    function formatTime('),html.indexOf('    function getRawTimeMs('));
  for(const [lang,catalog]of Object.entries(data.catalogs)){
  const t=(s,...args)=>(catalog[data.source.indexOf(s)]||s).replace(/\{(\d+)\}/g,(_,i)=>args[i]);
