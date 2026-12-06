@@ -18,7 +18,12 @@ async function visible(page,selector){const el=page.locator(selector);assert.ok(
   if(/submit|record_game_play|start/.test(u.pathname))submissions++;
   unexpected.push('http');return route.abort('blockedbyclient');
  });
- await context.addInitScript(()=>{localStorage.setItem('bekutoru:sound','off');localStorage.setItem('bekutoru:volume','0');});
+ await context.addInitScript(()=>{
+  localStorage.setItem('bekutoru:sound','off');localStorage.setItem('bekutoru:volume','0');
+  window.__unexpectedNativeShare=0;
+  Object.defineProperty(navigator,'canShare',{value:p=>Array.isArray(p.files)&&p.files[0] instanceof File&&!('url' in p)});
+  Object.defineProperty(navigator,'share',{value:async()=>{window.__unexpectedNativeShare++;throw new Error('Full payload unsupported');}});
+ });
  const page=await context.newPage();page.on('pageerror',()=>errors.push('pageerror'));await page.goto(origin+'/');
  for(const phase of ['home','clear','retire']){
   if(phase!=='home'){await page.evaluate(type=>{localStorage.setItem('bekutoru:last-result:v1',JSON.stringify({type,raw:12340,final:32340,wrong:1,hint:1,name:'',play:null,status:type==='clear'?'guest':'retired'}));__shareTest.restoreResult();},phase);await page.waitForFunction(()=>__shareTest.state().currentScreen==='result');await page.waitForFunction(()=>document.querySelector('#rankingList').textContent.length>0);}
@@ -41,6 +46,6 @@ async function visible(page,selector){const el=page.locator(selector);assert.ok(
    }
   }
  }
- assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);assert.equal(submissions,0);console.log(JSON.stringify({engine,cases,languages:15,orientations:2,phases:3,realIntentAndFallback:true,externalRequests:0,scoreRequests:submissions}));
+ assert.equal(await page.evaluate(()=>window.__unexpectedNativeShare),0);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);assert.equal(submissions,0);console.log(JSON.stringify({engine,cases,languages:15,orientations:2,phases:3,realIntentAndFallback:true,externalRequests:0,scoreRequests:submissions}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

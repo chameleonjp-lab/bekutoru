@@ -1597,7 +1597,7 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
         }
         const payload={files:[current.file],text:current.shareText,url:CONFIG.GAME_URL};
         let nativeReady=false;
-        try{nativeReady=!!current.file&&typeof navigator.share==='function'&&navigator.canShare?.({files:payload.files})===true;}catch{}
+        try{nativeReady=!!current.file&&typeof navigator.share==='function'&&navigator.canShare?.({files:payload.files})===true&&navigator.canShare(payload)===true;}catch{}
         if(!nativeReady){
             imagePanel.open=true;
             imageSave.click();
