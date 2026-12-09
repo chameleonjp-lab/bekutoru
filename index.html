@@ -1428,9 +1428,16 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
           } catch { deferred = true; }
         }
         // Retry the preserved failures, but never block later independent IDs.
-        if (deferred) throw new Error("Some starts are waiting for durable acknowledgement");
-        failures = 0;
-        retryAt = 0;
+        if (deferred) {
+          // The receiver loaded correctly. Back off only the unresolved
+          // work without re-importing the same module on every retry.
+          failures=Math.min(6,failures+1);
+          retryAt=now()+Math.min(15*60_000,15_000*2**failures);
+          report("start_handoff_deferred");
+        } else {
+          failures = 0;
+          retryAt = 0;
+        }
       })().catch(() => {
         failures=Math.min(6,failures+1);
         retryAt=now()+Math.min(15*60_000,15_000*2**failures);
