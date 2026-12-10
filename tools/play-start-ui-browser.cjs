@@ -101,6 +101,10 @@ async function main() {
     const [row] = await until(() => backup(first), rows => rows.length === 1);
     assert.match(row.id, /^[a-f0-9-]{36}$/);
     assert.equal(row.startedAt, startTime);
+    await first.click('#retireButton');
+    await first.locator('#homeButtonFromResult').waitFor({ state: 'visible' });
+    await first.click('#homeButtonFromResult');
+    assert.deepEqual(await backup(first), [row], 'retiring and returning home must not add a start');
     assert.equal(attempts.length, 0);
     await first.close();
 
@@ -124,6 +128,8 @@ async function main() {
     await third.evaluate(() => window.acknowledge(true));
     await until(() => backup(third), rows => rows.length === 0);
     await third.reload();
+    await third.locator('#homeButtonFromResult').waitFor({ state: 'visible' });
+    await third.click('#homeButtonFromResult');
     await third.locator('#startButton').waitFor({ state: 'visible' });
     await third.evaluate(() => window.dispatchEvent(new Event('online')));
     await third.waitForLoadState('networkidle');
