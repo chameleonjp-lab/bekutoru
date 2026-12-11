@@ -32,6 +32,8 @@ jobs:
         run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
       - name: Verify independent play-start receipts in isolated Chromium
         run: node tools/play-start-handoff.browser.mjs
+      - run: node tools/play-start-ui-browser.cjs
+      - run: BROWSER_ENGINE=webkit node tools/play-start-ui-browser.cjs
       - run: node tools/share-capture.cjs
       - uses: actions/upload-artifact@v4
         with:
