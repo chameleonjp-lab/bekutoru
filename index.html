@@ -1498,10 +1498,37 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
       }
       void flush();
     }
+    async function recheckBackup(id) {
+      if (!backup) return true;
+      await putting.get(id);
+      const latest = await backup.read(id);
+      if (latest === undefined) {
+        backed.delete(id);
+        return true;
+      }
+      const prior = backed.get(id);
+      const row = readReceipt(latest);
+      const fromMemory = memory.get(id);
+      if (!row || !fromMemory || row.startedAt !== fromMemory.startedAt ||
+          (prior !== undefined && prior !== latest)) {
+        conflicts.add(id);
+        report("start_backup_identity_conflict");
+        return false;
+      }
+      backed.set(id,latest);
+      memory.set(id,{...fromMemory,legacyAttempted:fromMemory.legacyAttempted||row.legacyAttempted});
+      return true;
+    }
     async function legacyOnce(module,id) {
-      const attempt = () => {
+      const attempt = async () => {
+        if (!await recheckBackup(id)) return;
         try {
           const persisted = readReceipt(win.localStorage.getItem(keyPrefix + id));
+          if (persisted && memory.get(id)?.startedAt !== persisted.startedAt) {
+            conflicts.add(id);
+            report("start_backup_identity_conflict");
+            return;
+          }
           if (persisted) remember(id,persisted);
           else if (!createdHere.has(id)) return;
         } catch { if (!createdHere.has(id)) return; }
@@ -1581,18 +1608,16 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
           if (conflicts.has(id)) continue;
           const handoff = async () => {
             const key = keyPrefix + id;
+            const wasBacked = backed.has(id);
+            if (!await recheckBackup(id)) return;
             let raw;
-            try { raw = win.localStorage.getItem(key); } catch { report("start_storage_read_failed"); }
-            const retainedBackup=backed.get(id);
-            if (retainedBackup!==undefined) {
-              const latestBackup=await backup.read(id);
-              if (latestBackup!==retainedBackup) {
-                if (latestBackup!==undefined) { conflicts.add(id); report("start_backup_identity_conflict"); return; }
-                backed.delete(id);
-                if (raw==null) {
-                  memory.delete(id); createdHere.delete(id); observedOnDisk.delete(id); return;
-                }
-              }
+            try { raw = win.localStorage.getItem(key); }
+            catch (error) {
+              report("start_storage_read_failed");
+              if (observedOnDisk.has(id)) throw error;
+            }
+            if (wasBacked && !backed.has(id) && raw==null) {
+              memory.delete(id); createdHere.delete(id); observedOnDisk.delete(id); return;
             }
             if (raw === null && observedOnDisk.has(id) && !backed.has(id)) {
               // We only found this copy on disk; another tab has already moved it.
