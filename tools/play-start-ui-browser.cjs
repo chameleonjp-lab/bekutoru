@@ -46,7 +46,8 @@ async function main() {
       const first = location.search === '?window=first';
       window.advanceStartClock = 0;
       Date.now = () => startTime + (first ? 0 : 120000) + window.advanceStartClock;
-      if (location.search === '?window=fault') {
+      if (location.search === '?window=fault' || location.search === '?window=local-fault') {
+        const localFault = location.search === '?window=local-fault';
         const native = indexedDB.open.bind(indexedDB);
         const nativeSetTimeout = window.setTimeout.bind(window);
         window.pendingStorageRetry = undefined;
@@ -59,10 +60,18 @@ async function main() {
           return nativeSetTimeout(callback, delay, ...args);
         };
         indexedDB.open = (name, ...args) => {
-          if (name === 'chameleonjp-lab:pre-client-start-backup:v1:bekutoru' && !window.restoreStartStorage)
+          if (!localFault && name === 'chameleonjp-lab:pre-client-start-backup:v1:bekutoru' && !window.restoreStartStorage)
             throw new DOMException('temporary storage denial', 'SecurityError');
           return native(name, ...args);
         };
+        if (localFault) {
+          const nativeRead = Storage.prototype.getItem;
+          Storage.prototype.getItem = function (key) {
+            if (!window.restoreStartStorage && String(key).startsWith('bekutoru:play-start-handoff:v1:'))
+              throw new DOMException('temporary read denial', 'SecurityError');
+            return nativeRead.call(this, key);
+          };
+        }
       }
       Object.defineProperty(navigator, 'onLine', { get: () => !first && location.search !== '?window=writer' });
       const original = Storage.prototype.setItem;
@@ -244,6 +253,19 @@ async function main() {
     assert.deepEqual(await late.evaluate(() => window.calls), [], 'a backup added after the first scan must still be compared under the lock');
     assert.equal(await late.evaluate(key => localStorage.getItem(key), key), retainedRaw);
     assert.deepEqual(await backup(late), [row]);
+    await late.close();
+    const localFault = await open('local-fault');
+    await localFault.waitForFunction(() => window.calls.length ||
+      typeof window.pendingStorageRetry === 'function');
+    assert.deepEqual(await localFault.evaluate(() => window.calls), [], 'the backup must not be sent while its LocalStorage twin is unreadable');
+    await localFault.evaluate(() => {
+      window.restoreStartStorage = true;
+      window.advanceStartClock = 15000;
+      window.pendingStorageRetry();
+    });
+    await localFault.waitForFunction(() => window.countWarnings.includes('start_backup_identity_conflict'));
+    assert.deepEqual(await backup(localFault), [row]);
+    assert.equal(await localFault.evaluate(key => localStorage.getItem(key), key), retainedRaw);
     assert.deepEqual(errors, []);
     console.log('countdown=0; actual puzzle=1; IDB-only after reopen preserves UUID/JST day; durable ACK clears; delayed recovery preserves both conflicting JST dates; no resend; production writes=0');
   } finally { await browser.close(); }
