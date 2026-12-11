@@ -27,6 +27,7 @@ async function main() {
       if (u.origin === origin && u.pathname === modulePath) {
         attempts.push(u.href);
         return route.fulfill({ contentType: 'text/javascript', body: `
+          if (location.search === '?window=late') await new Promise(resolve => { window.resumeLateImport = resolve; });
           export const PLAY_START_DURABLE_HANDOFF = 1;
           export function recordPlayStart(slug, receipt) {
             window.calls.push({ slug, receipt, method: 'sync' });
@@ -63,7 +64,7 @@ async function main() {
           return native(name, ...args);
         };
       }
-      Object.defineProperty(navigator, 'onLine', { get: () => !first });
+      Object.defineProperty(navigator, 'onLine', { get: () => !first && location.search !== '?window=writer' });
       const original = Storage.prototype.setItem;
       window.seedOriginalLocal = original;
       Storage.prototype.setItem = function (key, value) {
@@ -183,7 +184,7 @@ async function main() {
     assert.deepEqual(await backup(fourth), []);
     const retainedRaw = JSON.stringify({ startedAt: startTime + 120000, legacyAttempted: false });
     const key = 'bekutoru:play-start-handoff:v1:' + row.id;
-    await fourth.evaluate(async ({ dbName, row, key, retainedRaw }) => {
+    const seedCopies = (page, removeBackup = false) => page.evaluate(async ({ dbName, row, key, retainedRaw, removeBackup }) => {
       // Direct fixture setup bypasses the simulated write failure.
       window.seedOriginalLocal.call(localStorage, key, retainedRaw);
       const req = indexedDB.open(dbName);
@@ -197,10 +198,12 @@ async function main() {
           const tx = db.transaction('receipts', 'readwrite');
           tx.oncomplete = resolve;
           tx.onabort = () => reject(tx.error);
-          tx.objectStore('receipts').put(JSON.stringify({startedAt: row.startedAt, legacyAttempted: false}), row.id);
+          if (removeBackup) tx.objectStore('receipts').delete(row.id);
+          else tx.objectStore('receipts').put(JSON.stringify({startedAt: row.startedAt, legacyAttempted: false}), row.id);
         });
       } finally { db.close(); }
-    }, { dbName, row, key, retainedRaw });
+    }, { dbName, row, key, retainedRaw, removeBackup });
+    await seedCopies(fourth);
     await fourth.close();
     const fault = await open('fault');
     await fault.waitForFunction(() => window.countWarnings.includes('start_backup_read_failed'));
@@ -227,6 +230,20 @@ async function main() {
     const fifth = await open('fifth');
     await fifth.waitForFunction(() => window.countWarnings.includes('start_backup_identity_conflict') || window.calls.length);
     assert.deepEqual(await fifth.evaluate(() => window.calls), [], 'a cold reopen must compare both storage copies before handoff');
+    await seedCopies(fifth, true);
+    await fifth.close();
+    const late = await open('late');
+    await late.waitForFunction(() => typeof window.resumeLateImport === 'function');
+    // The first lookup was clear. A separate tab writes the other date while
+    // the shared module is still loading, before this tab acquires its lock.
+    const writer = await open('writer');
+    await seedCopies(writer);
+    await writer.close();
+    await late.evaluate(() => window.resumeLateImport());
+    await late.waitForFunction(() => window.countWarnings.includes('start_backup_identity_conflict') || window.calls.length);
+    assert.deepEqual(await late.evaluate(() => window.calls), [], 'a backup added after the first scan must still be compared under the lock');
+    assert.equal(await late.evaluate(key => localStorage.getItem(key), key), retainedRaw);
+    assert.deepEqual(await backup(late), [row]);
     assert.deepEqual(errors, []);
     console.log('countdown=0; actual puzzle=1; IDB-only after reopen preserves UUID/JST day; durable ACK clears; delayed recovery preserves both conflicting JST dates; no resend; production writes=0');
   } finally { await browser.close(); }
