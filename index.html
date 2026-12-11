@@ -1260,11 +1260,11 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
   const pattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
   function createPlayStartBackup(host) {
-    let factory;
-    try { factory=host.indexedDB; } catch { return undefined; }
-    if(!factory)return undefined;
+    if (!('indexedDB' in host)) return undefined;
     function open(create){
       return new Promise((resolve,reject)=>{
+        const factory=host.indexedDB;
+        if (!factory) { reject(Error('start backup unavailable')); return; }
         const request=factory.open('chameleonjp-lab:pre-client-start-backup:v1:bekutoru');
         let missing=false,blocked=false;
         request.onupgradeneeded=()=>{
@@ -1393,6 +1393,7 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
     const backup = createPlayStartBackup(win);
     const backed = new Map(), putting = new Map(), conflicts = new Set();
     let restoring, sharedProof = false;
+    let backupFailures = 0, backupRetryAt = 0;
     let module;
     let task;
     let timer;
@@ -1450,7 +1451,10 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
     function recoverBackup() {
       restoring ??= (async()=>{
         await Promise.all([...putting.values()]);
-        for (const [id,raw] of await backup.list()) {
+        const rows = await backup.list();
+        // Read LocalStorage after the asynchronous lookup, before comparing copies.
+        recover();
+        for (const [id,raw] of rows) {
           try {
             const receipt=readReceipt(raw);
             if (!pattern.test(id)||!receipt||typeof raw!=="string") continue;
@@ -1463,7 +1467,16 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
           } catch { report("invalid_start_retained"); }
         }
         if (!module && win.navigator.onLine !== false && !needsSharedResume()) sharedProof = await hasPendingPlayStartJournal(win);
-      })().catch(()=>report("start_backup_read_failed")).finally(()=>{restoring=undefined;});
+        backupFailures = 0;
+        backupRetryAt = 0;
+        return true;
+      })().catch(()=>{
+        const delays=[15_000,30_000,60_000];
+        backupRetryAt=now()+delays[Math.min(backupFailures,delays.length-1)];
+        backupFailures=Math.min(backupFailures+1,delays.length-1);
+        report("start_backup_read_failed");
+        return false;
+      }).finally(()=>{restoring=undefined;});
       return restoring;
     }
     function record(existing) {
@@ -1525,8 +1538,17 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
         timer = win.setTimeout(flush, Math.max(1000, retryAt-now()));
     }
     function flush() {
-      if (backup && !task) return recoverBackup().then(flushRecovered);
-      return flushRecovered();
+      if (!backup || task) return flushRecovered();
+      if (win.navigator.onLine === false) return;
+      const armBackup = () => {
+        win.clearTimeout(timer);
+        timer = win.setTimeout(flush, Math.max(1000, backupRetryAt-now()));
+      };
+      if (now() < backupRetryAt) { armBackup(); return; }
+      return recoverBackup().then(ok => {
+        if (ok) return flushRecovered();
+        armBackup();
+      });
     }
     function flushRecovered() {
       if (task) { followup = true; return task; }
@@ -1581,7 +1603,11 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
             }
             if (raw != null) {
               const latest = readReceipt(raw);
-              if (memory.get(id)?.startedAt !== latest.startedAt) throw new Error("Start identity conflict");
+              if (memory.get(id)?.startedAt !== latest.startedAt) {
+                conflicts.add(id);
+                report("start_backup_identity_conflict");
+                return;
+              }
               remember(id,latest);
             }
             const receipt = memory.get(id);
