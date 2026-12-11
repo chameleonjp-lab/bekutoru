@@ -13,7 +13,7 @@ async function main() {
   const engine = process.env.BROWSER_ENGINE === 'webkit' ? webkit : chromium;
   const browser = await engine.launch(engine === chromium ? {
     executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'],
-  } : {});
+  } : { executablePath: process.env.WEBKIT_PATH });
   try {
     const context = await browser.newContext({ serviceWorkers: 'block' });
     const html = await readFile(resolve(__dirname, '../index.html'), 'utf8');
@@ -43,9 +43,29 @@ async function main() {
     });
     await context.addInitScript(({ startTime }) => {
       const first = location.search === '?window=first';
-      Date.now = () => startTime + (first ? 0 : 120000);
+      window.advanceStartClock = 0;
+      Date.now = () => startTime + (first ? 0 : 120000) + window.advanceStartClock;
+      if (location.search === '?window=fault') {
+        const native = indexedDB.open.bind(indexedDB);
+        const nativeSetTimeout = window.setTimeout.bind(window);
+        window.pendingStorageRetry = undefined;
+        window.restoreStartStorage = false;
+        window.setTimeout = function (callback, delay, ...args) {
+          if (delay === 15000 && !window.pendingStorageRetry) {
+            window.pendingStorageRetry = () => callback(...args);
+            return 0;
+          }
+          return nativeSetTimeout(callback, delay, ...args);
+        };
+        indexedDB.open = (name, ...args) => {
+          if (name === 'chameleonjp-lab:pre-client-start-backup:v1:bekutoru' && !window.restoreStartStorage)
+            throw new DOMException('temporary storage denial', 'SecurityError');
+          return native(name, ...args);
+        };
+      }
       Object.defineProperty(navigator, 'onLine', { get: () => !first });
       const original = Storage.prototype.setItem;
+      window.seedOriginalLocal = original;
       Storage.prototype.setItem = function (key, value) {
         if (String(key).startsWith('bekutoru:play-start-handoff:v1:')) {
           throw new DOMException('play-start quota', 'QuotaExceededError');
@@ -161,8 +181,54 @@ async function main() {
     await fourth.waitForLoadState('networkidle');
     assert.deepEqual(await fourth.evaluate(() => window.calls), [], 'a shared-only wake must not register a second game');
     assert.deepEqual(await backup(fourth), []);
+    const retainedRaw = JSON.stringify({ startedAt: startTime + 120000, legacyAttempted: false });
+    const key = 'bekutoru:play-start-handoff:v1:' + row.id;
+    await fourth.evaluate(async ({ dbName, row, key, retainedRaw }) => {
+      // Direct fixture setup bypasses the simulated write failure.
+      window.seedOriginalLocal.call(localStorage, key, retainedRaw);
+      const req = indexedDB.open(dbName);
+      const db = await new Promise((resolve, reject) => {
+        req.onupgradeneeded = () => req.result.createObjectStore('receipts');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => resolve(req.result);
+      });
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction('receipts', 'readwrite');
+          tx.oncomplete = resolve;
+          tx.onabort = () => reject(tx.error);
+          tx.objectStore('receipts').put(JSON.stringify({startedAt: row.startedAt, legacyAttempted: false}), row.id);
+        });
+      } finally { db.close(); }
+    }, { dbName, row, key, retainedRaw });
+    await fourth.close();
+    const fault = await open('fault');
+    await fault.waitForFunction(() => window.countWarnings.includes('start_backup_read_failed'));
+    await fault.waitForFunction(() => window.countWarnings.includes('start_backup_identity_conflict') ||
+      window.calls.length || typeof window.pendingStorageRetry === 'function');
+    assert.deepEqual(await fault.evaluate(() => window.calls), [], 'private backup unreadable: do not hand off a possibly conflicting receipt');
+    assert.equal(await fault.evaluate(key => localStorage.getItem(key), key), retainedRaw);
+    await fault.evaluate(() => {
+      window.restoreStartStorage = true;
+      window.advanceStartClock = 14999;
+      window.dispatchEvent(new Event('online'));
+    });
+    await fault.waitForTimeout(100);
+    assert.deepEqual(await fault.evaluate(() => window.calls), [], 'lifecycle event must not bypass the local retry delay');
+    await fault.evaluate(() => {
+      window.advanceStartClock++;
+      window.pendingStorageRetry();
+    });
+    await fault.waitForFunction(() => window.countWarnings.includes('start_backup_identity_conflict'));
+    assert.deepEqual(await fault.evaluate(() => window.calls), [], 'recovered copies on different JST days may not be sent');
+    assert.equal(await fault.evaluate(key => localStorage.getItem(key), key), retainedRaw);
+    assert.deepEqual(await backup(fault), [row], 'both conflicting copies remain on disk');
+    await fault.close();
+    const fifth = await open('fifth');
+    await fifth.waitForFunction(() => window.countWarnings.includes('start_backup_identity_conflict') || window.calls.length);
+    assert.deepEqual(await fifth.evaluate(() => window.calls), [], 'a cold reopen must compare both storage copies before handoff');
     assert.deepEqual(errors, []);
-    console.log('countdown=0; actual puzzle=1; IDB-only after reopen preserves UUID/JST day; durable ACK clears; no resend; production writes=0');
+    console.log('countdown=0; actual puzzle=1; IDB-only after reopen preserves UUID/JST day; durable ACK clears; delayed recovery preserves both conflicting JST dates; no resend; production writes=0');
   } finally { await browser.close(); }
 }
 
