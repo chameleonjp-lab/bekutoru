@@ -51,3 +51,20 @@ test('a valid module is reused across retrying one deferred start',async()=>{
  assert.equal(f.rows.has(prefix+a),false);
  assert.equal(f.loads(),1);
 });
+
+for(const trigger of ['timer','pagehide','other tab already owns this ID'])test('offline storage recovery via '+trigger,()=>{
+ const rows=new Map(),timers=new Map(),events=new Map(); let allowed=false,clock=at+981,serial=0,loaded=0;
+ const host={navigator:{onLine:false},
+  get localStorage(){if(!allowed)throw Error('temporary denial');return {get length(){return rows.size},key:i=>[...rows.keys()][i],getItem:k=>rows.get(k)??null,setItem:(k,v)=>rows.set(k,v)};},
+  addEventListener:(key,f)=>events.set(key,f),dispatchEvent(){},
+  setTimeout(fn){timers.set(++serial,fn);return serial;},clearTimeout:n=>timers.delete(n)};
+ const q=expose(host,{enabled:true,now:()=>clock,load:async()=>{loaded++;throw Error('unexpected import');}});
+ q.record(a); assert.equal(rows.size,0);
+ allowed=true;clock+=2000;
+ const conflict=trigger.startsWith('other');
+ if(conflict)rows.set(prefix+a,raw(1200));
+ if(trigger==='pagehide')events.get('pagehide')();
+ else for(const [n,fn] of [...timers]){timers.delete(n);fn();}
+ assert.equal(rows.get(prefix+a),raw(conflict?1200:981));
+ assert.equal(timers.size,0); assert.equal(loaded,0);
+});
