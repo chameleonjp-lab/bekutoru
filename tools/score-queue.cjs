@@ -4,7 +4,7 @@
   const copy = value => JSON.parse(JSON.stringify(value));
   function createScoreQueue({gameSlug, storage = null, send, onChange = () => {}, uuid = () => root.crypto.randomUUID()}) {
     const prefix = gameSlug + ':score-pending:v1:';
-    const memory = new Map(), conflicts = new Set();
+    const memory = new Map(), conflicts = new Set(), restored = new Map();
     let operation = null;
     const same = (a,b) => ['p_submission_id','p_display_name','p_game_slug','p_score','p_client_version'].every(k=>a?.[k]===b?.[k]);
     function valid(item) {
@@ -18,6 +18,7 @@
       if(raw===null)return;
       let item;try{item=JSON.parse(raw);}catch{conflicts.add(id);return;}
       if(!valid(item)||item.id!==id){conflicts.add(id);return;}
+      if(restored.has(id)&&!matches(item,restored.get(id))){conflicts.add(id);return;}
       const old=memory.get(id);
       if(old&&!same(old.payload,item.payload)){conflicts.add(id);return;}
       if(!old || item.state==='submitted' || (item.state==='rejected'&&old.state!=='submitted'))memory.set(id,item);
@@ -91,7 +92,12 @@
             notify({...item,persisted}, receipt);
           } catch (error) {
             list();
-            if(conflicts.has(item.id)||memory.get(item.id)?.state==='submitted')continue;
+            if(conflicts.has(item.id)){notify({...item,state:'conflict'});continue;}
+            // Another tab may have confirmed this exact payload while our response was lost.
+            const settled=memory.get(item.id);
+            if(settled?.state==='submitted'){
+              notify(same(settled.payload,item.payload)?settled:{...item,state:'conflict'});continue;
+            }
             item.state = ['PT409','PT422','22023','22001','22003'].includes(error?.code) ? 'rejected' : 'pending';
             const persisted=save(item);notify({...item,persisted});
           }
@@ -110,10 +116,15 @@
       if (result.type==='retire') return 'retired';
       if (!result.name) return 'guest';
       if (!UUID.test(result.play?.id||'') || result.name!==result.play.name) return 'failed';
+      // Retain the validated result identity through a temporary storage read failure.
+      const id=result.play.id;
+      if(!Number.isSafeInteger(result.final)||result.final<0||typeof result.play.clientVersion!=='string')return 'failed';
+      restored.set(id,{type:result.type,play:copy(result.play),name:result.name,final:result.final});
+      if(memory.has(id)&&!matches(memory.get(id),result))conflicts.add(id);
       try {
-        const row=JSON.parse(storage.getItem(prefix+result.play.id));
+        const row=JSON.parse(storage.getItem(prefix+id));
         if (!row) return result.status==='failed'?'failed':'unsaved';
-        if (!valid(row)||!matches(row,result)||conflicts.has(row.id)) return 'rejected';
+        if (!valid(row)||!matches(row,result)||conflicts.has(id)) {conflicts.add(id);return 'rejected';}
         return row.state==='sending'?'pending':row.state;
       } catch { return 'unsaved'; }
     }
