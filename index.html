@@ -577,8 +577,8 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
             list();
             if(conflicts.has(item.id)){notify({...item,state:'conflict'});continue;}
             item.state='submitted';
-            save(item); // Keep a tombstone. Never recreate a completed receipt on a repeated result callback.
-            notify(item, receipt);
+            const persisted=save(item); // Keep the UUID-specific tombstone, never rewrite a result snapshot.
+            notify({...item,persisted}, receipt);
           } catch (error) {
             list();
             if(conflicts.has(item.id)||memory.get(item.id)?.state==='submitted')continue;
@@ -589,7 +589,25 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
       })().finally(() => { operation=null; });
       return operation;
     }
-    return {capture,enqueue,list,drain,prefix};
+    function matches(item, result) {
+      const play=result?.play;
+      return !!play && !!item && result?.type==='clear' && play.id===item.id && result.name===play?.name &&
+        valid(item.state==='conflict'?{...item,state:'pending'}:item) &&
+        same(item.payload,{p_submission_id:play.id,p_display_name:result.name,p_game_slug:gameSlug,
+          p_score:result.final,p_client_version:play.clientVersion});
+    }
+    function savedStatus(result) {
+      if (result.type==='retire') return 'retired';
+      if (!result.name) return 'guest';
+      if (!UUID.test(result.play?.id||'') || result.name!==result.play.name) return 'failed';
+      try {
+        const row=JSON.parse(storage.getItem(prefix+result.play.id));
+        if (!row) return result.status==='failed'?'failed':'unsaved';
+        if (!valid(row)||!matches(row,result)||conflicts.has(row.id)) return 'rejected';
+        return row.state==='sending'?'pending':row.state;
+      } catch { return 'unsaved'; }
+    }
+    return {capture,enqueue,list,drain,prefix,matches,savedStatus};
   }
   const api={createScoreQueue};
   if (typeof module === 'object' && module.exports) module.exports=api;
@@ -1840,9 +1858,14 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
     }
     catch { }
     const scoreQueue = CommonScoreQueue.createScoreQueue({ gameSlug: CONFIG.GAME_SLUG, storage, send: payload => rpc('submit_score_once_shared_v1', payload), onChange(item) {
-            if (lastResult?.play?.id === item.id) {
+            if (scoreQueue.matches(item, lastResult)) {
                 lastResult.status = item.state === 'conflict' ? 'rejected' : item.persisted === false ? 'unsaved' : item.state === 'pending' && lastResult.status === 'sending' ? 'failed' : item.state;
-                saveResult();
+                // A different tab may already have finished or started a newer run.
+                // Receipt updates belong only to their UUID, not the shared result.
+                if (item.state === 'submitted' && item.persisted === false) {
+                    lastResult.status = 'submitted';
+                    resultStored = false;
+                }
                 renderSubmission();
                 if (item.state === 'submitted' && currentScreen === Screen.RESULT)
                     fetchBekutoruRanking();
@@ -1867,8 +1890,7 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
             return;
         lastResult = r;
         resultStored = true;
-        if (r.status === 'sending')
-            r.status = 'pending';
+        r.status = scoreQueue.savedStatus(r) ?? r.status;
         gameState = 'ended';
         isRetired = r.type === 'retire';
         showScreen(Screen.RESULT);
@@ -1878,7 +1900,6 @@ button.common-x-share { background:#000 !important; color:#fff !important; borde
     function finalizeResult(type) {
         if (!lastResult) {
             lastResult = { type, raw: getRawTimeMs(), final: getFinalTimeMs(), wrong: wrongCount, hint: hintCount, name: startedName, play: activePlay, status: type === 'retire' ? 'retired' : startedName ? (activePlay ? 'pending' : 'failed') : 'guest' };
-            saveResult();
             if (type === 'clear' && lastResult.raw > 0 && lastResult.final > 0 && activePlay) {
                 try { scoreQueue.enqueue(activePlay, lastResult.final, lastResult); }
                 catch { lastResult.status = 'rejected'; }
